@@ -10,11 +10,16 @@ def donation_round_protected_units(donation_round_capacity):
     return tuple(min(available, amount) for available, amount in zip(donation_round_capacity.donation_round_channels, protected, strict=True))
 
 
+def self_pickup_units(shelf_tag):
+    """下班自提留量：步行街柜保留六件，其余柜保留三件。"""
+    return 6 if shelf_tag.storefront_class == COHORTS[0] else 3
+
+
 def donation_round_eligibility(shelf_tag, hours):
     """步行街柜只在固定时段交接且保留下班自提量。"""
     stock, pedestrian, rain = shelf_tag.values
     shop = shelf_tag.storefront_class == COHORTS[0]
-    self_pickup = 6 if shop else 3
+    self_pickup = self_pickup_units(shelf_tag)
     if stock is not None and stock - self_pickup < shelf_tag.basket_units:
         return (0, 0, 0), 'prepaid_pickup_floor', '预付自提保留量不足', 1.0
     if shop and hours < 4:

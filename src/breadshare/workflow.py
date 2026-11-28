@@ -105,3 +105,15 @@ class DonationRoundDesk:
         from .pickup_rounds.service import scenario
         donation_round_candidates = [propose_donation_round_line(row, self.forecasts[key], self.pickup_amendment_window.pickup_amendment_frozen_at) for key, row in self.active_shelf_tags.items()]
         return scenario(donation_round_candidates, self.donation_round_capacity(before), self.donation_round_capacity(after))
+
+    def settlement(self, budget=DEFAULT_BUDGET, cutoff=None):
+        from .donation_balance.settlement import settle_transfer_increment
+        return settle_transfer_increment(self.shelf_tag_population, self.surplus_estimate_model,
+                                         self.handoff_check_report, self.donation_round_capacity(budget), cutoff)
+
+    def settlement_preview(self, budget=DEFAULT_BUDGET, cutoff=None):
+        from .bakery_registry.export import digest as document_digest
+        statement = self.settlement(budget, cutoff)
+        document = statement.json()
+        return {'statement': document, 'document': document_digest(document),
+                'dataset': self.shelf_tag_population.counts()}

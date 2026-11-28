@@ -14,6 +14,20 @@ CREATE TABLE IF NOT EXISTS releases (
 );
 '''
 
+SETTLEMENT_REGISTER_SCHEMA = '''
+CREATE TABLE IF NOT EXISTS settlements (
+    version INTEGER PRIMARY KEY,
+    document TEXT UNIQUE NOT NULL,
+    issued_at TEXT NOT NULL,
+    operator TEXT NOT NULL,
+    budget INTEGER NOT NULL CHECK (budget >= 0),
+    cutoff TEXT NOT NULL,
+    booked_pieces REAL NOT NULL,
+    pending_difference REAL NOT NULL,
+    body TEXT NOT NULL
+);
+'''
+
 
 class DonationRegister:
     def __init__(self, path):
@@ -21,6 +35,7 @@ class DonationRegister:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as database:
             database.execute(DONATION_REGISTER_SCHEMA)
+            database.execute(SETTLEMENT_REGISTER_SCHEMA)
 
     @contextmanager
     def connection(self):
@@ -45,3 +60,7 @@ class DonationRegister:
 
 def version(database):
     return database.execute('SELECT COALESCE(MAX(version), 0) FROM releases').fetchone()[0]
+
+
+def settlement_version(database):
+    return database.execute('SELECT COALESCE(MAX(version), 0) FROM settlements').fetchone()[0]

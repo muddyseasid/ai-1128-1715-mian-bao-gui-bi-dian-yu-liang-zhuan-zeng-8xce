@@ -1,4 +1,5 @@
 import os
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -9,6 +10,7 @@ from .shelf_tags.service import import_shelf_tags
 from .bakery_registry.contracts import PublishError, StalePlan
 from .bakery_registry.export import export_donation_round_csv
 from .bakery_registry.service import compare_donation_register_entries, active_shelf_tags, summarize_donation_register, donation_register_history, sign_donation_round, read_donation_register
+from .bakery_registry.settlement import active_settlements, read_settlement, settlement_history, sign_settlement, summarize_settlement
 from .bakery_registry.storage import DonationRegister
 from .settings import DEFAULT_BUDGET, TITLE
 from .workflow import DonationRoundDesk
@@ -25,6 +27,26 @@ class PublishRequest(BaseModel):
     expected_version: StrictInt = Field(ge=0)
     document: str = Field(pattern=r'^[0-9a-f]{64}$')
     operator: str = Field(min_length=1, max_length=40)
+
+
+class SettlementRequest(BaseModel):
+    budget: StrictInt = Field(ge=0, le=150)
+    expected_version: StrictInt = Field(ge=0)
+    document: str = Field(pattern=r'^[0-9a-f]{64}$')
+    operator: str = Field(min_length=1, max_length=40)
+    cutoff: str | None = None
+
+
+def _cutoff(cutoff: str | None):
+    if cutoff is None:
+        return None
+    try:
+        moment = datetime.fromisoformat(cutoff)
+    except ValueError as exc:
+        raise HTTPException(422, '结算截止时点格式无效') from exc
+    if moment.utcoffset() is None:
+        raise HTTPException(422, '结算截止时点需要时区偏移')
+    return moment
 
 
 def create_app(donation_round_desk=None, donation_register=None):
@@ -192,5 +214,41 @@ def create_app(donation_round_desk=None, donation_register=None):
             raise HTTPException(409, str(exc)) from exc
         except PublishError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.get('/api/settlements')
+    def settlements(budget: int = Query(DEFAULT_BUDGET, ge=0, le=150), cutoff: str | None = Query(None)):
+        try:
+            statement = donation_round_desk.settlement_preview(budget, _cutoff(cutoff))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return {**statement, 'version': active_settlements(donation_register)}
+
+    @app.get('/api/settlements/history')
+    def settlement_versions(limit: int = Query(30, ge=1, le=100), before: int | None = Query(None, ge=1)):
+        return {'version': active_settlements(donation_register), 'items': settlement_history(donation_register, limit, before)}
+
+    @app.post('/api/settlements')
+    def issue_settlement(request: SettlementRequest):
+        try:
+            preview = donation_round_desk.settlement_preview(request.budget, _cutoff(request.cutoff))
+            return sign_settlement(donation_register, preview['statement'], request.document, request.expected_version, request.operator)
+        except StalePlan as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except PublishError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.get('/api/settlements/{version}')
+    def settled(version: int):
+        data = read_settlement(donation_register, version)
+        if data is None:
+            raise HTTPException(404, '未找到结算版本')
+        return data
+
+    @app.get('/api/settlements/{version}/summary')
+    def settled_summary(version: int):
+        data = read_settlement(donation_register, version)
+        if data is None:
+            raise HTTPException(404, '未找到结算版本')
+        return {'release': data['settlement'], **summarize_settlement(data['statement'])}
 
     return app

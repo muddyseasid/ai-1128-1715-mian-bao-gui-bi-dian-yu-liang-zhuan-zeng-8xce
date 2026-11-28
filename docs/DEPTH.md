@@ -12,8 +12,8 @@
 | M4 | 模型训练和单据估值 | surplus_kernel | `src/breadshare/surplus_kernel/service.py` `src/breadshare/surplus_kernel/contracts.py` | `tests/test_surplus_kernel.py` |
 | M5 | 基线回验与拒识 | charity_replay | `src/breadshare/charity_replay/service.py` `src/breadshare/charity_replay/contracts.py` | `tests/test_charity_replay.py` |
 | M6 | 工位和容量分派 | pickup_rounds | `src/breadshare/pickup_rounds/service.py` `src/breadshare/pickup_rounds/contracts.py` | `tests/test_pickup_rounds.py` |
-| M7 | 渠道会计和历史效果回放 | donation_balance | `src/breadshare/donation_balance/service.py` `src/breadshare/donation_balance/contracts.py` | `tests/test_donation_balance.py` |
-| M8 | 签发事务、重试与归档 | bakery_registry | `src/breadshare/bakery_registry/service.py` `src/breadshare/bakery_registry/contracts.py` | `tests/test_bakery_registry.py` |
+| M7 | 渠道会计和历史效果回放 | donation_balance | `src/breadshare/donation_balance/service.py` `src/breadshare/donation_balance/settlement.py` `src/breadshare/donation_balance/contracts.py` | `tests/test_donation_balance.py` `tests/test_settlement.py` |
+| M8 | 签发事务、重试与归档 | bakery_registry | `src/breadshare/bakery_registry/service.py` `src/breadshare/bakery_registry/settlement.py` `src/breadshare/bakery_registry/contracts.py` | `tests/test_bakery_registry.py` `tests/test_settlement.py` |
 
 ## 边界复核
 
@@ -31,3 +31,8 @@
 | TRAP-19 | 裁决顺序随输入排序变化 | `src/breadshare/pickup_rounds/service.py` | `tests/test_pickup_rounds.py::test_trap_19_priority_is_order_independent` |
 | TRAP-23 | 隔离窗边界被重复归档 | `src/breadshare/closeout_clock/service.py` | `tests/test_closeout_clock.py::test_trap_23_embargo_membership_is_half_open` |
 | TRAP-26 | 旧版本覆盖签发 | `src/breadshare/bakery_registry/service.py` | `tests/test_bakery_registry.py::test_trap_26_stale_version_preserves_signed_document` |
+| TRAP-61 | 回验样本混入训练造成标签泄漏 | `src/breadshare/closeout_clock/service.py` | `tests/test_settlement.py::test_settlement_pool_is_the_backcheck_window_not_the_training_window` |
+| TRAP-62 | 只算有回执差额把亏空当增量 | `src/breadshare/donation_balance/settlement.py` | `tests/test_settlement.py::test_unresolved_difference_is_deferred_instead_of_booked_as_a_gain` |
+| TRAP-63 | 缺回执的差额被静默记零 | `src/breadshare/donation_balance/settlement.py` | `tests/test_settlement.py::test_a_missing_receipt_does_not_turn_a_shortfall_into_zero` |
+| TRAP-64 | 两边按不同额度或留量排单 | `src/breadshare/donation_balance/settlement.py` | `tests/test_settlement.py::test_self_pickup_retention_is_the_same_on_both_sides` |
+| TRAP-65 | 晚到回执改写已签结算 | `src/breadshare/bakery_registry/settlement.py` | `tests/test_settlement.py::test_settlement_document_is_signed_once_and_late_receipts_do_not_rewrite_it` |

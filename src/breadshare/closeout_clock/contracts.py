@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from ..shelf_tags.contracts import ShelfTag, CloseoutTally
@@ -34,15 +34,27 @@ class ShelfTagEvidence:
 
 
 @dataclass(frozen=True, slots=True)
+class ShelfTagSettlementCandidate:
+    """A backcheck-window shelf tag; its receipt state is judged at the settlement cutoff."""
+
+    shelf_tag: ShelfTag
+    decision_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ShelfTagWindowedPopulation:
     surplus_estimate_training: tuple[ShelfTagEvidence, ...]
     handoff_check_holdout: tuple[ShelfTagEvidence, ...]
     active_shelf_tags: tuple[ShelfTag, ...]
     excluded: dict[str, int]
     pickup_amendment_window: PickupAmendmentWindow
+    settlement_pool: tuple[ShelfTagSettlementCandidate, ...] = ()
+    settlement_cutoff: datetime | None = None
+    receipt_index: dict = field(default_factory=dict, repr=False, compare=False)
 
     def counts(self):
         return {
             'training': len(self.surplus_estimate_training), 'holdout': len(self.handoff_check_holdout),
-            'current': len(self.active_shelf_tags), 'excluded': dict(sorted(self.excluded.items())),
+            'current': len(self.active_shelf_tags), 'settlement': len(self.settlement_pool),
+            'excluded': dict(sorted(self.excluded.items())),
         }

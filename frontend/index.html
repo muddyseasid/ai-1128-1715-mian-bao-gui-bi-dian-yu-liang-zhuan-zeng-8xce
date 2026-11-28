@@ -22,4 +22,9 @@
       <div class="panel-head"><h2 id="evidence-heading">转赠签收</h2></div><div class="details" id="evidence"></div>
       <form id="signature"><label><span>签发人</span> <input id="operator" maxlength="40" required autocomplete="name"></label>
         <button class="primary" id="publish" type="submit" disabled>登记签发</button></form><output id="issued" aria-live="polite"></output></section>
+<section class="panel settlement-panel" id="settlement-section" aria-labelledby="settlement-heading">
+      <div class="panel-head"><h2 id="settlement-heading">转赠增量结算单</h2><small>回验窗对照，回验样本不进训练</small></div>
+      <form id="settlement-form"><label for="cutoff">回执截止</label>
+        <input id="cutoff" type="datetime-local" step="3600"><button class="primary" id="settle" type="submit">重算结算</button></form>
+      <div class="details" id="settlement"></div><output id="settled" aria-live="polite"></output></section>
 <footer class="footer"><span id="version"></span><span>模拟业务单据</span></footer></main></body></html>

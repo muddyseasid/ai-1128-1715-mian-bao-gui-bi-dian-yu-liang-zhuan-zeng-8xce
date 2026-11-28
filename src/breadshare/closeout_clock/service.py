@@ -1,16 +1,18 @@
 from collections import Counter
 from datetime import timedelta
 
-from .contracts import ShelfTagWindowedPopulation, ShelfTagEvidence, PickupAmendmentWindow
+from .contracts import ShelfTagWindowedPopulation, ShelfTagEvidence, ShelfTagSettlementCandidate, PickupAmendmentWindow
 from .vintages import index_shelf_tags, shelf_tag_first_arrival, match_closeout_tally, closeout_tally_index, shelf_tag_available_at
 from ..settings import HISTORIC_SNAPSHOT_HOURS
 
 
-def reconstruct_shelf_tag_history(shelf_tags, closeout_tallys, pickup_amendment_window: PickupAmendmentWindow):
+def reconstruct_shelf_tag_history(shelf_tags, closeout_tallys, pickup_amendment_window: PickupAmendmentWindow, settlement_cutoff=None):
     ticket_history = index_shelf_tags(shelf_tags)
     calendar = {key: shelf_tag_first_arrival(stream) for key, stream in ticket_history.items()}
     receipt_index = closeout_tally_index(closeout_tallys)
+    settlement_cutoff = pickup_amendment_window.pickup_amendment_frozen_at if settlement_cutoff is None else settlement_cutoff
     donation_round_eligible = {'training': [], 'holdout': [], 'current': []}
+    settlement_pool = []
     exclusions = Counter()
     for key in sorted(calendar):
         origin = calendar[key]
@@ -34,10 +36,13 @@ def reconstruct_shelf_tag_history(shelf_tags, closeout_tallys, pickup_amendment_
             exclusions['embargo' if time < pickup_amendment_window.handoff_check_holdout_start else 'outside_backcheck'] += 1
             continue
         dispatch_point = origin.counted_at + timedelta(hours=HISTORIC_SNAPSHOT_HOURS)
-        closed_copy = shelf_tag_available_at(versions, min(dispatch_point, stop))
+        decision_at = min(dispatch_point, stop)
+        closed_copy = shelf_tag_available_at(versions, decision_at)
         if closed_copy is None:
             exclusions['snapshot_absent'] += 1
             continue
+        if bucket == 'holdout':
+            settlement_pool.append(ShelfTagSettlementCandidate(closed_copy, decision_at))
         response, problem = match_closeout_tally(closed_copy, receipt_index, stop)
         if problem:
             exclusions[problem] += 1
@@ -46,7 +51,10 @@ def reconstruct_shelf_tag_history(shelf_tags, closeout_tallys, pickup_amendment_
     order = lambda example: (example.shelf_tag.counted_at, example.shelf_tag.key)
     surplus_estimate_training = tuple(sorted(donation_round_eligible['training'], key=order))
     verification = tuple(sorted(donation_round_eligible['holdout'], key=order))
-    return ShelfTagWindowedPopulation(surplus_estimate_training, verification, tuple(donation_round_eligible['current']), dict(exclusions), pickup_amendment_window)
+    settlement_pool = tuple(sorted(settlement_pool, key=lambda example: (example.shelf_tag.counted_at, example.shelf_tag.key)))
+    return ShelfTagWindowedPopulation(surplus_estimate_training, verification, tuple(donation_round_eligible['current']),
+                                      dict(exclusions), pickup_amendment_window, settlement_pool, settlement_cutoff,
+                                      receipt_index)
 
 
 def trace_pickup_amendment(shelf_tag_population: ShelfTagWindowedPopulation, key: str):

@@ -10,7 +10,7 @@ docker compose exec -T app python -m breadshare.cli plan --summary
 docker compose exec -T app pytest -q
 ```
 
-打开 [业务工作台](http://127.0.0.1:19754/)。选一张待办单据看读数、模型依据和去向，修改额度后重算，核对签发结果和 CSV。
+打开 [业务工作台](http://127.0.0.1:19754/)。选一张待办单据看读数、模型依据和去向，修改额度后重算，核对签发结果和 CSV。页面底部的「转赠增量结算单」把同额度下的预测与历史中位数各排一次，两边都选中的柜抵消，只把有回执的单边差额入账，缺回执的留作待核差额，登记后按版本留存。
 
 ## 接口
 
@@ -25,5 +25,9 @@ docker compose exec -T app pytest -q
 | `GET /api/plan.csv` | 导出全量去向 |
 | `POST /api/releases` | 提交 `budget`、`document`、`expected_version`、`operator` 签发 |
 | `GET /api/releases/{version}` | 固定版本的完整计划 |
+| `GET /api/settlements?budget=0&cutoff=…` | 转赠增量结算单：抵消、入账差额与待核差额 |
+| `POST /api/settlements` | 提交 `budget`、`document`、`expected_version`、`operator`、可选 `cutoff` 签发结算 |
+| `GET /api/settlements/{version}` | 固定版本的完整结算单 |
+| `GET /api/settlements/{version}/summary` | 入账件数、待核差额与是否结清 |
 
 [数据与模型约定](docs/SPEC.md) · [模块与边界](docs/DEPTH.md) · [运行和签发](docs/OPERATIONS.md) · [样例数据](sample_data/README.md)。

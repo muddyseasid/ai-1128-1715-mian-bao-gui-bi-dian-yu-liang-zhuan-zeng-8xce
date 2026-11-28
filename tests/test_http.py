@@ -143,3 +143,38 @@ def test_native_evidence_survives_export_and_immutable_release(client):
     assert client.post('/api/releases', json=request).status_code == 200
     issued = client.get('/api/releases/1').json()['plan']['rows']
     assert next(row for row in issued if row['key'] == scheduled['key'])['operational_evidence'] == proof
+
+
+def test_settlement_preview_sign_and_readback(client, donation_round_desk):
+    preview = client.get('/api/settlements').json()
+    assert preview['version'] == 0
+    assert preview['statement']['holdout_size'] == len(donation_round_desk.shelf_tag_population.handoff_check_holdout)
+    assert preview['statement']['counts']['offset'] > 0
+    request = {'budget': preview['statement']['budget'], 'document': preview['document'],
+               'expected_version': preview['version'], 'operator': '结算签发验收'}
+    issued = client.post('/api/settlements', json=request)
+    assert issued.status_code == 200 and issued.json()['version'] == 1
+    assert client.post('/api/settlements', json=request).json()['replay'] is True
+    frozen = client.get('/api/settlements/1').json()
+    assert frozen['settlement']['document'] == preview['document']
+    summary = client.get('/api/settlements/1/summary').json()
+    assert summary['counts']['offset_lines'] == preview['statement']['counts']['offset']
+    assert summary['booked']['net_pieces'] == preview['statement']['booked']['net_pieces']
+    history = client.get('/api/settlements/history').json()
+    assert history['version'] == 1 and history['items'][0]['version'] == 1
+    assert client.get('/api/settlements/9').status_code == 404
+    assert client.get('/api/settlements/9/summary').status_code == 404
+
+
+def test_settlement_cutoff_can_be_brought_forward_and_stays_immutable(client):
+    early = client.get('/api/settlements', params={'budget': 8, 'cutoff': '2026-09-28T00:00:00+00:00'}).json()
+    assert not early['statement']['certified']
+    assert early['statement']['pending']['net_expected_pieces'] > 0
+    request = {'budget': 8, 'cutoff': '2026-09-28T00:00:00+00:00', 'document': early['document'],
+               'expected_version': 0, 'operator': '早结班次'}
+    assert client.post('/api/settlements', json=request).json()['version'] == 1
+    assert client.get('/api/settlements/1').json()['settlement']['pending_difference'] > 0
+    assert client.get('/api/settlements', params={'cutoff': '2026-10-01T00:00:00'}).status_code == 422
+    assert client.get('/api/settlements?budget=151').status_code == 422
+    assert client.post('/api/settlements', json={'budget': 8, 'expected_version': 1,
+                                                 'document': early['document'], 'operator': '迟到班次'}).status_code == 409

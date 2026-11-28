@@ -166,3 +166,88 @@ $('signature').addEventListener('submit', async event => {
   }
 });
 refresh($('budget').value);
+
+const verdictNames = {offset:'两边都选中，抵消', booked:'有回执，差额入账', pending:'缺回执，本次挂起待核'};
+const receiptNames = {matured:'回执已到', late_receipt:'回执迟到', no_receipt:'无回执', conflicting_receipts:'回执互相矛盾', premature_receipt:'回执早于读数'};
+const directionNames = {gain:'增量', shortfall:'亏空'};
+
+function settlementCutoffValue(){
+  const text = $('cutoff').value;
+  return text ? new Date(text).toISOString() : null;
+}
+
+async function settlementRefresh(){
+  const cutoff = settlementCutoffValue();
+  const budget = preview ? preview.plan.budget : $('budget').value;
+  const query = new URLSearchParams({budget: String(budget)});
+  if(cutoff) query.set('cutoff', cutoff);
+  $('settle').disabled = true;
+  try {
+    const data = await api(`/api/settlements?${query}`);
+    const statement = data.statement;
+    const block = node('dl');
+    pair(block, '对照窗口', `${statement.window.start.slice(0,10)} → ${statement.window.end.slice(0,10)}`);
+    pair(block, '回执截止', statement.cutoff);
+    pair(block, '训练 / 回验 / 结算', `${statement.training_size} / ${statement.holdout_size} / ${data.dataset.settlement} 单`);
+    pair(block, '两边抵消', `${statement.counts.offset || 0} 单`);
+    pair(block, '本次入账', `${statement.booked.gain_pieces} 增量 · ${statement.booked.shortfall_pieces} 亏空 → 净 ${statement.booked.net_pieces} 件`);
+    pair(block, '待核差额', statement.certified ? '无' : `${statement.pending.net_expected_pieces} 件（${statement.counts.pending_gain || 0} 增量 · ${statement.counts.pending_shortfall || 0} 亏空）`);
+    const lines = statement.lines.filter(line => line.verdict !== 'offset');
+    const journal = node('ul', null, 'settlement-lines');
+    journal.setAttribute('aria-label', '差额明细');
+    if(!lines.length) journal.append(node('li', '本次没有单边差额，全部抵消。', 'empty'));
+    for(const line of lines){
+      const item = node('li');
+      item.append(node('strong', `${line.key} · ${directionNames[line.direction] || line.direction}`),
+        node('span', `${verdictNames[line.verdict] || line.verdict} · ${receiptNames[line.receipt_state] || line.receipt_state}`),
+        node('span', line.verdict === 'booked' ? `${format(line.pieces)} 件` : `预计 ${format(line.side === 'model' ? line.forecast : line.baseline)} 件`, `settlement-amount ${line.verdict}`));
+      journal.append(item);
+    }
+    const summary = node('div');
+    summary.append(block, journal);
+    $('settlement').replaceChildren(summary);
+    $('settlement').dataset.document = data.document;
+    $('settlement').dataset.version = String(data.version);
+    signSettlementButton.disabled = !statement.lines.some(line => line.verdict === 'booked');
+    return data;
+  } catch(error){
+    $('settlement').replaceChildren(node('p', error.message));
+    return null;
+  } finally {
+    $('settle').disabled = false;
+  }
+}
+
+$('settlement-form').addEventListener('submit', event => {
+  event.preventDefault();
+  settlementRefresh();
+});
+
+const signSettlementButton = node('button', '登记结算签发', 'primary');
+signSettlementButton.type = 'button';
+signSettlementButton.id = 'sign-settlement';
+signSettlementButton.disabled = true;
+document.querySelector('#settlement-section .panel-head').append(signSettlementButton);
+signSettlementButton.addEventListener('click', async () => {
+  const box = $('settlement');
+  const document = box.dataset.document;
+  const version = Number(box.dataset.version);
+  const operator = $('operator').value.trim();
+  if(!document){ $('settled').textContent = '先重算结算单。'; return; }
+  if(!operator){ $('settled').textContent = '请填写签发人。'; return; }
+  signSettlementButton.disabled = true;
+  try {
+    const reply = await api('/api/settlements',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({budget: preview ? preview.plan.budget : Number($('budget').value), cutoff: settlementCutoffValue(),
+        expected_version: version, document, operator})});
+    const saved = await api(`/api/settlements/${reply.version}`);
+    if(saved.settlement.document !== document) throw new Error('保存结果和预览校验码不一致。');
+    const summary = await api(`/api/settlements/${reply.version}/summary`);
+    $('settled').textContent = `${reply.replay ? '已登记结算' : '结算签发成功'} V${reply.version} · 入账 ${summary.counts.booked_lines} 项 · 待核差额 ${summary.pending.net_expected_pieces}`;
+  } catch(error){
+    $('settled').textContent = error.message;
+  } finally {
+    signSettlementButton.disabled = false;
+  }
+});
+settlementRefresh();
